@@ -2,99 +2,105 @@
 
 内网离线安装包：**Claude Code（仅本体）**，无 root、无网络、零系统库依赖。
 
-> **本次版本：Claude Code `2.1.333` → `2.1.334`**（**283 条改动**）
+> **本次版本：Claude Code `2.1.334` → `2.1.335`**（**125 条改动**）
 > 本包只含 Claude Code 本体；模型配置直接写 `~/.claude/settings.json`（见第五节）
 
 | 文件 | 说明 |
 |---|---|
-| `claude-offline-2.1.334-linux-x86_64.tar.gz` | 完整离线包（**187 MB**，解包后 407 MB） |
-| `claude-offline-2.1.334-linux-x86_64.tar.gz.sha256` | 校验和 |
+| `claude-offline-2.1.335-linux-x86_64.tar.gz` | 完整离线包（**188 MB**，解包后 410 MB） |
+| `claude-offline-2.1.335-linux-x86_64.tar.gz.sha256` | 校验和 |
 | `README.md` | 本文件（**含完整更新说明**） |
 
 ```
-sha256 = a0a25b0ba8fa27fa13ce7a9b28da09bd60f0a729bddfd7e47da312146a1978a4
+sha256 = d6bbb80dada104b1470be1fba40aab22886a7e55e6f13def1fa16673d3a0dfc3
 ```
 
 ---
 
-# 第一部分：更新说明（2.1.333 → 2.1.334）
+# 第一部分：更新说明（2.1.334 → 2.1.335）
 
 ## 改动规模
 
 | 指标 | 数值 |
 |---|---|
-| 二进制 | 414,204,472 → **417,153,592 B**（+2.8 MB） |
-| changelog | **286 行 / 283 条** |
+| 二进制 | 417,153,592 → **420,069,944 B**（+2.8 MB） |
+| changelog | **128 行 / 125 条** |
 
-## ⭐⭐⭐ 与你（网关 + 内网 mTLS + 关遥测）最相关的 8 条
+## ⭐⭐⭐ 与你（内网网关 + NFS + 企业托管）最相关的 6 条
 
 | # | 变更 | 说明 |
 |---|---|---|
-| 1 | **修「某些模型不接受关闭 thinking 时请求直接失败」** → 现在会**去掉该设置重发**（模型可能会思考） | 网关自定义模型常见 |
-| 2 | **修「一次临时 HTTP 400 证书错误后，会话把 mTLS 客户端证书切换到已过期/不可用的文件」** | **内网双向认证** |
-| 3 | **修「会话卡在被网关改写过的 API 错误后面」**：未知 400/422 会静默重发，再不行就不带早先 thinking 重发；`CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` 可关 | **直接命中你的网关** |
-| 4 | **修「响应在写出文字前就撞到输出上限，导致无谓的自动压缩或假的 `Prompt is too long`」** | **压缩** |
-| 5 | **修「`/compact` 与自动压缩有时把模型草稿笔记放在摘要前面」** | **压缩正确性** |
-| 6 | **自动压缩的按模型默认值在多数 1M 模型上调到接近 400K**（`-p` 与 SDK 同样适用；**第三方提供商或关闭遥测时已生效**） | **直接命中你的配置**（`/autocompact` 可看） |
-| 7 | **修「插件 `SessionStart` 钩子在终端与后台会话里被跳过」**（插件在会话开始后才加载完时） | 插件/启动 |
-| 8 | **修「通过 `--settings` 或用户设置启用的插件，在新机器第二次启动时不加载」**（含恢复与后台会话） | 内网多机部署 |
+| 1 | **修「盘返回 I/O 错误或超时时，启动会把 `~/.claude.json` 替换成默认设置」** | **NFS / 网络盘上的配置丢失**，已修 |
+| 2 | **修「网关某个模型返回 `"display_name": null` 时 `/model` 一个网关模型都不显示」** | **直接命中你的网关** |
+| 3 | **新增：`/login` 可走组织网关的 IdP 完成登录，支持 SSH 与无显示的 Linux** | **无头/SSH 环境登录网关**，以前做不到 |
+| 4 | **修「MCP 服务器 5 分钟 OAuth 令牌在每次请求前都刷新」** → 短寿命令牌现在用其寿命的一半 | 内网 MCP + OAuth |
+| 5 | **修「macOS 上 `NODE_EXTRA_CA_CERTS` 里的证书含空行时，沙箱 git 对所有 HTTPS 主机失败」** | 内网 CA |
+| 6 | **修「托管设置 `forceLoginOrgUUID` 在组织 ID 写成大写时拒绝自己的组织」** | 企业托管设置 |
 
 ## ⚠️ 行为变更
 
 | # | 变更 |
 |---|---|
-| 1 | **自动压缩默认窗口变化**（见上第 6 条），长会话压缩时机改变 |
-| 2 | **账号邮箱检查加强**：现在也拒绝**你的 git 邮箱**作为客户端身份，且在 API Key / Bedrock / Google Agent Platform 下也生效（关掉 Privacy 插件可停） |
-| 3 | `Grep` 在部分会话**应用更少的 ignore 文件** → 可能显示以前被隐藏的文件 |
-| 4 | 托管 `PostToolUse` 钩子：工具无法使用改写时，Claude 会收到明确错误（返回工具自己的输出结构可保留改写） |
-| 5 | `--system-prompt` 含 `__SYSTEM_PROMPT_DYNAMIC_BOUNDARY__` 行时（Bedrock/Agent Platform/Foundry/网关/关实验性 beta）：**该行以上文本获得独立缓存断点** |
-| 6 | 分享 transcript 的调查问卷：Yes 改为 `y` 然后 Tab |
+| 1 | **企业在 Anthropic Enterprise Admin Console 托管的组织：关闭 "Allow local MCP servers" 后，本地 MCP 服务器会被停掉**（除非管理员允许列表点名） |
+| 2 | 管理员只启用插件时，托管设置审批对话框不再弹出 |
+| 3 | computer use 授权改为 **2 小时无操作后失效**（剪贴板与系统快捷键 30 分钟），批准后最长 24 小时 |
+| 4 | macOS 上在 `/mcp` 开启 computer use 现在会先弹对话框说明风险 |
+| 5 | `ssh.bitbucket.org` 现在按 Bitbucket Cloud 对待（影响 teleport 匹配与 OTel 仓库属性） |
+| 6 | 子代理进度摘要在 Bedrock (Mantle) 与 Claude Platform on AWS 上改为**从短笔记生成**，token 大幅下降 |
+| 7 | `Read` 的 PDF 页面图像：钩子与脚本应在调用与 `PostToolUse` 运行期间读取，不能延后 |
+| 8 | `/mcp enable` / `disable` 不带服务器名时改为打开 MCP 界面（要全改需输入 `all`） |
+| 9 | headless 首次启动（`-p`/SDK）期间拉取的插件**可能要等到后续启动或 SDK reload 才加载** |
 
-## 一、压缩相关
+## 一、网关 / 认证 / 企业
 
-- 修「响应写出文字前就撞输出上限 → 无谓自动压缩 / 假 `Prompt is too long`」
-- 修「`/compact` 与自动压缩把模型草稿笔记放在摘要前」
-- **新增 `/config` 里的 Auto-compact window 行**：可直接查看并修改 `/autocompact` 设的窗口大小
-- 修「`/context` 在自动压缩关闭时把压缩缓冲画成已用空间」
+- **修「网关 `display_name: null` 导致 `/model` 不显示任何网关模型」**
+- **新增 `/login` 经 IdP 登录组织网关（SSH / 无显示 Linux 可用）**
+- 修「托管 `forceLoginOrgUUID` 大写 ID 被拒」
+- 企业管理：关闭本地 MCP 服务器开关后停掉本地 MCP
+- 修「`/model` 在网关模型上相关错误」等
 
-## 二、网关 / 认证
+## 二、稳定性 / 数据安全
 
-- **修「被网关改写过的 API 错误导致会话卡住」**（见上第 3 条）
-- **新增 `claude gateway --config <file> --check config`**：不启动也能校验配置；启动时会在连 Postgres 前先报告坏的托管策略
-- 修「mTLS 客户端证书在临时 400 后被切到不可用文件」
-- 修「网关日志在 Postgres 或上游宕机时告警过多、客户端在回复前断开时也告警」
-- 新增网关启动告警：托管 MCP 服务器含 `${...}` 占位符且 Claude Code 会原样发送时
-- 修「失败的可观测性收集器会让网关丢掉其他收集器/信号的导出，并反复延迟模型请求」
+- **修「盘 I/O 错误/超时导致 `~/.claude.json` 被重置为默认」**
+- 修「`/import` 会破坏非 UTF-8 保存的既有 `CLAUDE.md`」
+- 修「`/terminal-setup` 拒绝更新含尾随逗号的 VS Code `settings.json`」
+- 修「MCP 表单在可选文本框填了又清空后无法提交」
+- 修「`claude stop` / `claude rm` 在后台服务刚死时无输出无效果」
+- 修「worktree 退出问答选 Remove 时，删掉问答期间产生的文件或提交」
+- 修「一次启动多个 worktree 隔离 agent 时报 `failed to read commondir`」
+- 修「云/自托管/Remote Control 会话重启后，停在权限提示的回复又跑起来」
+- 修「会话恢复后 vs code 显示 "Background shell command didn't finish"（监视已自行结束）」
 
-## 三、稳定性 / 性能
+## 三、显示 / 输出正确性
 
-- 修「MCP 服务器要求零重试延迟并不断关闭事件流时的高 CPU」；修「每次断连重连内存增长」
-- 修「Claude 用非对象输入调用工具后，会话每个请求都失败」
-- 修「会话持有无法显示的消息时 Claude Code 退出」→ 现在显示占位符
-- 修「`/export` 在子代理跑过且 mod 绘制助手消息时永不结束」
-- 修「云会话等待刷新凭据时 Stop 被忽略最多 1 分钟」
-- 修「多次 Skill 调用每次都重发 agent 列表与 MCP 服务器说明」
-- 修「会话有 >4096 个技能时每次恢复都重发技能列表并丢提示缓存」
-- 修「插件安装占用远超所需磁盘；超限时直接拒绝并报错」
-- macOS：修「企业 CA 经 keychain 或 `NODE_EXTRA_CA_CERTS` 信任时，沙箱命令里的 git 证书校验失败」
+- 修「git `color.ui=always` 时，Claude 看到的 git status 里带终端颜色码」
+- 修「git `diff.suppressBlankEmpty` 开启时 `/diff` 丢空行、行号错位」
+- 修「云/Remote Control 会话的增删行统计漏掉以 `++`/`--` 开头的变更行」
+- 修「`/context` 在 API 端点拒绝 tool search 后把 MCP 工具列为 deferred」
+- 修「代码显示：CSS 模板字面量里 `${` 前断行、反引号前有 `~` 时行内代码格式丢失」
+- 修「图表误读单元格（`(7`、`$1.2bn`、`1e-400`、无表头表格丢首行）」
 
-## 四、其他值得知道的
+## 四、新功能
 
-- 修「`Bash` 在 `LC_ALL=C grep`、`rg`、`diff`、`git diff` 找不到匹配时误报失败」（`&&` 之后除外）
-- 修「以 UTF-8 BOM 开头的文件被误读」（`.mcp.json`、自定义主题、插件 `.lsp.json`、网关托管设置）
-- 修「规则/技能 `paths` 里嵌套花括号（如 `src/{a,b/{c,d}}/*.ts`）展开错误导致部分文件永不匹配」
-- 修「`--continue` 恢复只含斜杠命令的会话时未恢复权限模式与 worktree」
-- 修「`claude purge` 在历史文件是符号链接时报成功」→ 现在报告该项未删除并说明去哪删
-- 修「`claude -p --resume` 在会话标题含冒号时无消息失败」
-- 修「`claude plugin details` 未列出 `plugin.json` 按文件指定的 agents」
-- 修「`/memory` 在 `CLAUDE_CONFIG_DIR` 指向别处时仍显示 `~/.claude/CLAUDE.md`」
-- 修「Glob/Grep 对以 `./` 开头的模式找不到任何东西」
-- 修「用户 shell 里名为 `hash` 或 `typeset` 的别名在每条 Bash 命令里被执行」
-- 修「Vim 模式多个按键行为与 Vim 不一致」
-- 新增 `/model` 搜索框（列表 >25 个模型时）
-- 新增 Windows Arm 上的 `/desktop` 与 `claude --desktop`
-- VSCode：「new look」大量新增（Mermaid 图、失败重试按钮、变更行数统计等）
-- Claude Code on the web / Remote Control / Claude Tag / Code Review 大量修复
+| 项 | 说明 |
+|---|---|
+| **`/login` 经网关 IdP 登录** | SSH / 无显示 Linux 可用 |
+| `claude mcp add --web` | 把远程 MCP 服务器加为 claude.ai connector（付费计划） |
+| Tab 补全 | `/model`、`/effort`、`/mcp`、`/advisor`、`/tui`、`/color` 参数补全；这些菜单里 Enter 运行你输入的 |
+| 点击查看文件 | 全屏（非 VS Code）、git 仓库、窗口 ≥110 列时，点回复里的文件路径可在旁边查看该行 |
+| cloud 会话加载 `.claude/skills` 里的插件/mods | 用 `../` 越出插件目录的钩子会失败并可阻断 shell 命令 |
+| `/claude-api harness-audit` | 找出为旧模型写的 agent harness 代码并给出 diff 建议 |
+| `Interrupt` 钩子事件 | 回合被中断时触发，说明是人、其他会话还是系统停的 |
+| `/access` | 查看你的 claude.ai 账号所属的验证计划 |
+| Linux 桌面支持 `/desktop`、`claude --desktop` | |
+| mods | `session.start` 里可调 `on()`；`session.stop` 增加 `source`/`via` |
+
+## 五、Windows
+
+- 新增托管设置 `disableWindowsBashCommandSplit`（Pro/Max：`true` 时保持 Bash 命令在单个参数里，长命令可能失败）
+- 修「长 Bash 命令到 Git Bash 被截断」→ 现在整条到达或被拒绝并提示
+- 修「`/terminal-setup`、`/insights` 报告 URL、`/setup-vertex` 在 Windows 上的路径问题」
+- 修「Claude in Chrome 在 Claude Code 路径含非 ASCII 字符时连不上」
 
 ---
 
@@ -104,12 +110,12 @@ sha256 = a0a25b0ba8fa27fa13ce7a9b28da09bd60f0a729bddfd7e47da312146a1978a4
 
 | 组件 | 版本 | 来源与校验 |
 |---|---|---|
-| **Claude Code** | 2.1.334（原生二进制，397.8 MB） | 官方 CDN 产物，sha256 `38f89b5a…7b05` **与官方 manifest 完全一致** |
+| **Claude Code** | 2.1.335（原生二进制，400.6 MB） | 官方 CDN 产物，sha256 `bddfd854…d848` **与官方 manifest 完全一致** |
 | **随身运行时** | glibc 2.31 + libstdc++ 10.2.1 + libgcc_s（5.9 MB） | Debian 11 同源三件套 |
 
 ```
-Claude Code sha256 = 38f89b5acce0c658cd0145adb53b27bcd26fa046f068d858f2df98c9f0467b05
-            size   = 417,153,592 bytes
+Claude Code sha256 = bddfd8542422b9ffa26d9d21e5cad439fa825a211ec471cbe36b79ba51fbd848
+            size   = 420,069,944 bytes
 ```
 
 > **下载方式**：国内镜像获取（首次成功），再**按官方 manifest 逐字节校验通过**，
@@ -136,10 +142,10 @@ Claude Code sha256 = 38f89b5acce0c658cd0145adb53b27bcd26fa046f068d858f2df98c9f04
 
 ```bash
 # 1) 校验
-sha256sum -c claude-offline-2.1.334-linux-x86_64.tar.gz.sha256
+sha256sum -c claude-offline-2.1.335-linux-x86_64.tar.gz.sha256
 
 # 2) 解包（顶层单目录 claude-offline/）
-tar -xzf claude-offline-2.1.334-linux-x86_64.tar.gz
+tar -xzf claude-offline-2.1.335-linux-x86_64.tar.gz
 cd claude-offline
 
 # 3) 安装
@@ -148,13 +154,13 @@ bash install-offline.sh
 
 ```bash
 source ~/.bashrc
-claude --version      # 期望：2.1.334 (Claude Code)
+claude --version      # 期望：2.1.335 (Claude Code)
 ```
 
 ## 四、常用参数
 
 ```bash
-bash install-offline.sh --link           # 省 397MB（符号链接，但离线包不能删）
+bash install-offline.sh --link           # 省 400MB（符号链接，但离线包不能删）
 bash install-offline.sh --system-glibc   # 用目标机 glibc（需 ≥2.26）
 bash install-offline.sh --force          # 覆盖已安装（会先备份）
 bash install-offline.sh --no-path        # 不改 shell rc
@@ -191,14 +197,14 @@ chmod 600 ~/.claude/settings.json      # 内含密钥，收紧权限
 ## 六、安装位置（全部在 $HOME 下）
 
 ```
-~/.local/share/claude/versions/2.1.334   # 二进制 397.8 MB
+~/.local/share/claude/versions/2.1.335   # 二进制 400.6 MB
 ~/.local/share/claude/runtime/           # 随身运行时（5.9 MB）
 ~/.local/bin/claude                      # 启动器（#!/bin/sh）
 ~/.claude.json                           # installMethod=native, autoUpdates=false
 ~/.claude/settings.json                  # 模型端点与 Key（需自行创建）
 ```
 
-安装后实测占用：**404 MB**（含 5.9 MB 运行时）。
+安装后实测占用：**407 MB**（含 5.9 MB 运行时）。
 
 ## 七、卸载
 
@@ -214,17 +220,17 @@ rm -rf ~/.local/share/claude ~/.local/bin/claude ~/.claude.json
 2. 随身运行时只解决 **glibc 版本**问题，不改变架构与内核要求（x86_64、内核 ≥ 2.6.32）。
 3. 已自动写入 `DISABLE_AUTOUPDATER=1` 与 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`。
 4. **升级**：`bash install-offline.sh --force`（先备份旧目录），`~/.claude/settings.json` 会沿用。
-5. **本版修了网关改写错误导致卡住、mTLS 证书切换、输出上限导致的假压缩告警**，建议升级。
-6. 升级后留意：**自动压缩窗口默认值已调到接近 400K**（关遥测/第三方提供商下已生效）。
+5. **本版修了 NFS I/O 错误导致 `~/.claude.json` 重置、网关 `display_name: null` 导致无模型可选**，建议升级。
+6. 内网网关登录若走 IdP，本版 `/login` 可在 SSH/无显示环境完成。
 
 ## 九、分批传输
 
 ```bash
 # 发送端
-split -b 90M -d claude-offline-2.1.334-linux-x86_64.tar.gz cc.part.
+split -b 90M -d claude-offline-2.1.335-linux-x86_64.tar.gz cc.part.
 # 接收端
-cat cc.part.* > claude-offline-2.1.334-linux-x86_64.tar.gz
-sha256sum -c claude-offline-2.1.334-linux-x86_64.tar.gz.sha256
+cat cc.part.* > claude-offline-2.1.335-linux-x86_64.tar.gz
+sha256sum -c claude-offline-2.1.335-linux-x86_64.tar.gz.sha256
 ```
 
 ---
