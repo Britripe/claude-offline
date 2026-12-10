@@ -2,17 +2,17 @@
 
 内网离线安装包：**Claude Code（仅本体）**，无 root、无网络、零系统库依赖。
 
-> **本次版本：Claude Code `2.1.340` → `2.1.341`**（AOT 构建，**90 条改动**）
-> 部署前请先看第一节的兼容性要求。
+> **本次版本：Claude Code `2.1.341` → `2.1.345`**（AOT 构建，**105 条改动**；342/343/344 无独立 changelog）
+> 部署前请先看第一节的兼容性要求，以及第二节的**三条破坏性行为变更**。
 
 | 文件 | 说明 |
 |---|---|
-| `claude-offline-2.1.341-linux-x86_64.tar.gz` | 完整离线包（**149 MB**，解包后 296 MB） |
-| `claude-offline-2.1.341-linux-x86_64.tar.gz.sha256` | 校验和 |
+| `claude-offline-2.1.345-linux-x86_64.tar.gz` | 完整离线包（**151 MB**，解包后 300 MB） |
+| `claude-offline-2.1.345-linux-x86_64.tar.gz.sha256` | 校验和 |
 | `README.md` | 本文件（**含兼容性分析与完整更新说明**） |
 
 ```
-sha256 = 9ba675b696006fdc353663e1511398d4a8683b16853c05be473ed2cd1622665e
+sha256 = fc7eaa5964b9020b7c47904fc0406515ddcab3fdcf9d3da9291af2886a29694d
 ```
 
 ---
@@ -25,30 +25,29 @@ sha256 = 9ba675b696006fdc353663e1511398d4a8683b16853c05be473ed2cd1622665e
 |---|---|---|
 | 架构 | **x86-64** | ELF `Machine: x86-64` |
 | **CPU 指令集** | **SSE4.1 及以上**（Penryn/Nehalem，2008+）；**不需要 AVX/AVX2** | 反汇编采样 |
-| **内核** | **≥ 3.2.0** | ELF ABI tag `ABI: 3.2.0` |
+| **内核** | **≥ 3.2.0** | ELF ABI tag |
 | glibc | 最高只需 `GLIBC_2.26`（随身运行时 2.31 足够） | `readelf -V` |
 | libstdc++ | 二进制**不依赖** | `readelf -d` |
-| **栈** | **`ulimit -s` ≥ 540 KB** | 512 → `RangeError: Maximum call stack size exceeded`；540 → 通过（339/340/341 均复检） |
-| 内存 | `--version` 峰值约 28 MB；`--help` 约 92 MB | `/usr/bin/time -v` |
+| **栈** | **`ulimit -s` ≥ 540 KB** | 512 → `RangeError`；540 → 通过（339/340/341/345 均复检） |
+| 内存 | `--version` ≈ 28 MB；`--help` ≈ 92 MB | `/usr/bin/time -v` |
 | **`vm.overcommit_memory`** | **不能是 2** | 官方 changelog；本机为 0，未实测 |
 
-## 二、安全加固环境：比 2.1.337 及更早更友好 ✅
+## 二、安全加固环境：比旧版更友好 ✅
 
 `GNU_STACK=RW`（无需可执行栈）、有 `GNU_RELRO`、**AOT 去掉 JIT 故不需要 W^X**、未使用 `io_uring`。
 
 ## 三、前后版本兼容（实测全部通过）✅
 
 新版写配置 → 旧版读（降级）✅；旧版写配置 → 新版读（升级）✅；两版本并存共用 runtime ✅。
-安装器 `--force` 会先备份旧目录，历史 Release 都在 GitHub 上，**可随时回滚**。
 
 ## 四、⚠️ 服务器部署的风险点
 
 | # | 风险 | 应对 |
 |---|---|---|
-| 1 | **NFS 家目录会变慢** | AOT 把小代码段拆散：本地盘更快（`--help` 87→32 ms），网络盘明显变慢（9p 上 `--version` 34→221 ms）。**建议装到本地盘**，用 `--link` 指向 |
+| 1 | **NFS 家目录会变慢** | 本地盘更快（`--help` 87→32 ms）；网络盘明显变慢（9p 上 `--version` 34→221 ms）。**建议装到本地盘** |
 | 2 | **栈限制** | 部署前查 `ulimit -s`，必要时 `ulimit -s 8192` |
 | 3 | **`vm.overcommit_memory=2`** | 部署前 `sysctl vm.overcommit_memory`（应 0 或 1） |
-| 4 | **无 JIT → 重计算变慢** | 插件大量计算时明显；日常交互影响小 |
+| 4 | **无 JIT → 重计算变慢** | 插件大量计算时明显 |
 
 ## 五、上线前自检
 
@@ -58,79 +57,94 @@ cat /proc/sys/vm/overcommit_memory            # 应为 0 或 1
 uname -r                                      # 需 ≥ 3.2
 grep -o 'sse4_1' /proc/cpuinfo | head -1      # 应输出 sse4_1
 
-# 不安装也能自检二进制
 ./claude-offline/runtime/ld-linux-x86-64.so.2 \
   --library-path ./claude-offline/runtime \
-  ./claude-offline/claude-code/claude-2.1.341-linux-x64 --version
-# 期望: 2.1.341 (Claude Code)
+  ./claude-offline/claude-code/claude-2.1.345-linux-x64 --version
+# 期望: 2.1.345 (Claude Code)
 ```
 
 ---
 
-# 第二部分：更新说明（2.1.340 → 2.1.341，90 条）
+# 第二部分：更新说明（2.1.341 → 2.1.345，105 条）
 
-## ⭐⭐ 与你（内网网关 / 关遥测 / 压缩 / NFS）最相关
+## ⛔ 三条会破坏现有配置的行为变更（务必先看）
 
-| # | 变更 |
+| # | 变更 | 影响 |
+|---|---|---|
+| 1 | **auto 模式现在与普通命令一样检查沙箱化 Bash**：`sandbox.autoAllowBashIfSandboxed` **不再自动放行**；对 `Bash` 整体的 ask 规则也会对沙箱命令生效 | **如果你的无人值守流程依赖"沙箱内免提示"，升级后会开始被询问/拒绝** |
+| 2 | **auto 模式忽略来自「技能/命令/agent」hooks 的批准**（只有设置里与插件里的 hooks 仍可批准） | 靠 skill 内 hook 自动批准的流程会失效 |
+| 3 | **托管的 `sandbox` 设置有非法值时不再被静默忽略**（可限制命令甚至阻止启动）；`claude doctor` 会列出大部分此类值 | 升级后可能启动失败，**需先检查托管 sandbox 配置** |
+
+## ⭐⭐ 与你（网关 / NFS / MCP / 压缩）最相关的 8 条
+
+| # | 修复 |
 |---|---|
-| 1 | **新增 `customHeadersHelper`** —— 用一个命令为模型请求动态添加 HTTP 头，**专为需要短期令牌的网关设计** |
-| 2 | **修「设置 `DISABLE_TELEMETRY` 或 `DO_NOT_TRACK` 时，claude.ai 账号的插件与技能不同步」** —— 关遥测场景 |
-| 3 | **修「含大量大图片的对话压缩失败」**，以及**读很多大文件后整轮报 `Autocompact is thrashing`** —— 压缩 |
-| 4 | **改进压缩速度**：`/compact`、自动压缩、`/rewind` **直接写摘要，不再先写草稿** |
-| 5 | **修「一轮内反复编辑大文件时内存涨 1 GB 以上」**（Desktop / VS Code / `-p`） |
-| 6 | **修「`claude doctor`、`claude update`、`/status`、插件安装在 npm 或 git 无响应时挂 10 分钟」** —— NFS/网络 |
-| 7 | **修「`"defaultMode": "default"` 在托管/用户设置顶层时会话仍以 auto 模式启动」** → 现在按 manual |
-| 8 | **修「2.1.340 起，凭据文件指向自建令牌服务时 Vertex 请求被拒」**（回归修复；如仍被拒设 `CLAUDE_CODE_GOOGLE_CREDENTIAL_HOSTS`） |
+| 1 | **修「MCP 工具太大导致单次请求放不下时，对话一直卡在 `Prompt is too long`」** |
+| 2 | **修「经 `ANTHROPIC_BASE_URL` 网关恢复的会话会切到另一个模型 ID，导致下一条消息失败」** —— **直接命中你的网关** |
+| 3 | **修「`git status` 慢的仓库里，并行子代理的 Bash 命令会等几分钟」** —— NFS |
+| 4 | **修「Linux 上沙箱命令起不来」**（当不可写的目录位于不可读的目录之内时） |
+| 5 | **修「`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` 在 Linux 上导致 Bash 不加载 `~/.profile`」** |
+| 6 | **修「一次编辑超大文件的会话里，每次提示都高内存」** |
+| 7 | **改进「经 `ANTHROPIC_BASE_URL` 代理时的成本：子代理状态行用大幅更少的 token」** |
+| 8 | **修「订正 MCP 服务器设置后仍被跳过最多 15 分钟」**；本地 MCP 长调用在电脑从睡眠唤醒后超时 |
 
-## ⚠️ 行为变更（需要留意）
+## 一、其他重要修复
 
-| # | 变更 |
+- 修「Mac/Linux 上停止本地 MCP 服务器时**误杀无关程序**」
+- 修「插件重命名后市场读不到导致插件被卸载」；市场更新带来坏 `marketplace.json` 后插件不再加载
+- 修「`claude plugin install` 在从未打开过 Claude Code 的机器上对官方插件失败」
+- 修「Bitbucket 从 bitbucket.org 迁到 ssh.bitbucket.org 后，SSH 拉取插件市场失败」
+- 修「`/model` 在 Bedrock/Vertex/Foundry 上把你留在账号不可用的模型上」
+- 修「`/model` 对已保存模型的 Enterprise 成员显示/运行错误的默认模型」
+- 修「rewind 在 Claude 的编辑被拒后覆盖了你自己对文件的修改」
+- 修「API 拒绝某个图片/文档时，内容被无提示地从对话移除」→ 现在会告知
+- 修「后台 hooks 静默失败」→ 现在可见；`async` 钩子以退出码 2 结束的消息会传给 Claude
+- 修「`/cd` 之后项目设置里的 hooks 拿到错误的 `$CLAUDE_PROJECT_DIR`」
+- 修「`~/.claude/rules` 里含 Claude Code 读不了的链接时规则被忽略」
+- 修「worktree 会话与子代理拒绝普通 Bash 命令（如循环、`source`）」
+- 修「定时任务里的子代理拿到整个任务并可能全做一遍」
+- 修「子代理工作树在后台工作结束后仍被锁，或在子代理完成时来消息就被删」
+- 修「rewind/retry/编辑消息后，Claude 还在等已经结束的后台 agent」
+- 修「`/stop` 在 `claude agents` 里输入会新开会话」
+- 修「长后台会话在重启后首轮卡住」
+- 修「`/code-review` 在分支未检出时每次读取都问权限」
+- 修「用 Write/Edit 刚保存的技能被调用时报 `Unknown skill`」
+- 修「auto 模式把普通操作误判为绕过 Claude Code 自己关掉的工具（如 Windows 上的 PowerShell）」
+- 修「关闭 auto-memory 后，打开中的对话仍在存记忆」
+- 修「`claude purge` 在 `~/.claude/projects` 或其项目文件夹是符号链接时**报成功却留下数据**」→ 现在退出码 1 并列出需手工删除项
+- 修「小/窄窗口里问题的选中项、`/model`、MCP 的 "don't ask again"、`/config` 长设置名被隐藏」
+- 修「全屏选择时滚动导致复制文本重复或乱序」
+- 修「在家目录启动 Claude Code 时 macOS 无理由询问文件夹访问」
+- 修「`/voice on` 被当作未知模式拒绝」
+- 修「OTel 的活跃时间把电脑睡眠时间算进去」
+- 修「云/Remote Control 会话有时永远等权限提示、忽略模型切换、覆盖你选的权限模式」
+
+## 二、新增
+
+| 项 | 说明 |
 |---|---|
-| 1 | **沙箱命令默认不再读取已保存的 SSH / 云凭据**；放行用 `sandbox.filesystem.allowRead`，或整体关闭用 `sandbox.credentials.preset: "none"` |
-| 2 | **`claude -p` 在「继续另一个账号/API Key 的会话」前会停止**（分批上线）；`--allow-account-switch` 或 `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG=1` 可放行 |
-| 3 | **demo 模式与后台会话会询问目录信任**；跳过可在 `~/.claude.json` 里设 `projects["<path>"].hasTrustDialogAccepted: true` |
-| 4 | **使用未信任的其他仓库 worktree（如 submodule）前会询问** |
-| 5 | **组织限制的 claude.ai 连接器**：没有单独设置的工具有**每次使用都询问** |
-| 6 | **MCP 登录的本地回调端口改为可选**：提供商只接受一个端口时用 `--callback-port` |
-| 7 | **对话框按键提示改为小写**（如 `enter to confirm`）—— 若有脚本匹配旧文本需更新 |
-| 8 | **网关：`desktop` 设置被 Claude Desktop 移除时改为「带警告启动」**，而不是不启动 |
-| 9 | **Windows：Bash 会拒绝那些被 `PreToolUse` 钩子把反斜杠加倍的命令** —— 自 2.1.340 起该钩子已不需要，且可能让 `rm` 删错文件，**建议移除** |
-| 10 | **Windows：Bash 写入/移动/删除快捷方式（`.lnk`）与系统文件前会询问** |
+| **`/workflows` 里按 `p` 恢复失败/停止的工作流** | 已完成的 agent 不会重跑 |
+| **Workforce Identity（Vertex）/ Microsoft Entra ID（Foundry）登录** | 用于 Enterprise Admin Console 托管的组织，替代 gcloud/az |
+| **`permissions.webFetchAllowRulesSkipAsk`**（托管） | 允许的站点即使有"其它全问"的规则也免询问 |
+| **`sandbox.allowManagedExcludedCommandsOnly`**（托管） | 只有管理员能把命令排除出沙箱 |
+| **hooks 新增 `model` 与 `context_window.context_window_size`** | 工具/权限/Stop 钩子可见 |
+| **OTel 新增 `canonical_model`、每次请求的成本与上下文窗口、插件未加载事件** | |
+| **全屏 Shift+点击选文本** | 点击起点，Shift+点击终点 |
+| **`/changelog`**（原 `/release-notes`） | 显示自上次更新以来的变化，可搜索 |
+| 自动会话标题改进 | 现在会点出工作目标 |
 
-## 一、稳定性 / 内存
+## 三、行为变更（其余）
 
-- 修「远程 MCP 服务器在多会话并发使用后要求重新登录」；服务器提问的回答偶尔丢失
-- 修「图片偶尔从对话中丢失」
-- 修「定时任务偶尔在多会话同时运行，或重启后的后台会话不运行」
-- 修「后台会话重启后偶尔重复首条提示或工具调用」
-- 修「macOS 后台会话在你注销后丢失登录与网络」（下次开 `claude agents` 会重启）
-- 修「大量图片或大文件导致 freeze / thrashing」（见上）
-- 修「`FileChanged` 钩子监视数千文件变更时冻结」
-- 修「展开超大 diff、导入含数千 MCP 服务器的设置时冻结」
-- 修「终端在 `claude attach` 被杀后不可用；其他程序退出后键盘卡住」→ 按 Enter 可恢复
-- 修「全屏模式有时复制不到选中文本、滚到底后不跟随新输出」
-- 修「超长列表丢项、列表内表格显示为纯文本、印地语/孟加拉语文字在窗口右边缘被截断」
-
-## 二、其他修复（摘要）
-
-- 修「`claude -p` 在 `/compact` 这类内置命令失败时打印空行而不是错误」
-- 修「`claude -p` 恢复的会话偶尔丢失较早消息，以及拒绝编辑未变更的文件」
-- 修「`/model` 与 `/fast` 有时错报 fast 模式已开启」
-- 修「Claude 有时撤销其他程序对 `settings.json` 的修改，并在警告前删掉拼错的权限规则」
-- 修「MDM 与 `managed-settings.json` 规则在服务器设置为空时被忽略」
-- 修「macOS 托管偏好设置里 `Settings` 键下的设置被忽略」
-- 修「Bedrock 在需要代理的网络里、AWS profile 承担角色时失败」
-- 修「`claude --teleport` 不接受会话链接」
-- 改进「Linux 与 WSL：沙箱起不来时会说明原因」
-- 改进「插件加载速度」（尤其 Windows）
-- 改进「agents 视图：已完成的 agent 保持就绪从 1 小时到 4 小时」
-- 改进「计划批准：选中 Yes 时开始输入会作为反馈发给 Claude」
-- VSCode：约 13 条修复（含 >5 万字符粘贴现在支持到约 150 KB、网络共享顶层目录不再丢会话）
-
-## 三、注意事项
-
-- **npm `latest` 仍是 2.1.337**，2.1.339/340/341 都在 `next` 通道；官方 CDN `latest` 已指向 2.1.341
-- 自托管 runner 有多项**破坏性变更**（本包不涉及）
+- **计划模式**：Claude 自己决定是否用 Explore/Plan agent；只在方法不明确时建议计划模式
+- **Claude 提问后**：同一回复里其他计划动作不再执行，Claude 带着你的回答重新决定
+- **auto memory**：可以再次依据"你让它记住的放行"（如"commit 后总是 push"）执行而不每次询问
+- **`claude login` / `claude logout`** 现在指向 `claude auth login` / `claude auth logout`，不再启动会话
+- **macOS 托管偏好设置**：`Settings` 下的 `cleanupPeriodDays`/`desktopSessionCleanupPeriodDays` 再次被忽略（同 2.1.341 前），请放到 `Settings` 外
+- **沙箱**改为在 PATH 上找 `@anthropic-ai/sandbox-runtime`；若 Java 工具失去网络，用 `--prefix ~/.npm-global` 重装
+- **macOS computer use**：输入新提示后，可在 24 小时内使用你允许过的 App
+- **Workforce Identity 管理员**：让大家更新前，先把以 `/gateway-sign-in/callback` 结尾的跳转地址注册到 IdP，否则无法登录
+- Windows：`claude purge` 在少数场景（如 `~/.claude` 链到网络共享）改为退出码 1 并列出需手工删除项
+- 自托管 runner 有多项破坏性变更（本包不涉及）
 
 ---
 
@@ -140,25 +154,25 @@ grep -o 'sse4_1' /proc/cpuinfo | head -1      # 应输出 sse4_1
 
 | 组件 | 版本 | 来源与校验 |
 |---|---|---|
-| **Claude Code** | 2.1.341（原生二进制，**286.6 MB**，AOT 预编译） | 官方 CDN 产物，sha256 `7ed57593…baaa` **与官方 manifest 完全一致** |
+| **Claude Code** | 2.1.345（原生二进制，**289.9 MB**，AOT 预编译） | **官方 CDN** 产物，sha256 `ae700e8e…39d6` **与官方 manifest 完全一致** |
 | **随身运行时** | glibc 2.31 + libstdc++ 10.2.1 + libgcc_s（5.9 MB） | Debian 11 同源三件套 |
 
 ```
-Claude Code sha256 = 7ed575937424744e244f16560d71438c1f4e77f3d1487b24d153d2750eb4baaa
-            size   = 300,528,488 bytes
+Claude Code sha256 = ae700e8ead0ca546017716bb07d708b13647de63e0cb9218eed14f3ec59139d6
+            size   = 303,960,936 bytes
 ```
 
-> **下载方式**：国内镜像获取（首次成功），再**按官方 manifest 逐字节校验通过**，
-> 并随包附带官方 `manifest.json`（2,101 B）。
+> **下载方式**：本次 **npm 镜像未同步 2.1.345**（HTTP 404），改从**官方 CDN** 直取（断点续传），
+> 再按官方 manifest 逐字节校验通过；随包附带官方 `manifest.json`（2,101 B）。
 
 ## 二、安装（3 步）
 
 ```bash
 # 1) 校验
-sha256sum -c claude-offline-2.1.341-linux-x86_64.tar.gz.sha256
+sha256sum -c claude-offline-2.1.345-linux-x86_64.tar.gz.sha256
 
 # 2) 解包（顶层单目录 claude-offline/）
-tar -xzf claude-offline-2.1.341-linux-x86_64.tar.gz
+tar -xzf claude-offline-2.1.345-linux-x86_64.tar.gz
 cd claude-offline
 
 # 3) 安装
@@ -167,13 +181,13 @@ bash install-offline.sh
 
 ```bash
 source ~/.bashrc
-claude --version      # 期望：2.1.341 (Claude Code)
+claude --version      # 期望：2.1.345 (Claude Code)
 ```
 
 ## 三、常用参数
 
 ```bash
-bash install-offline.sh --link           # 省 286MB（符号链接，但离线包不能删）
+bash install-offline.sh --link           # 省 290MB（符号链接，但离线包不能删）
 bash install-offline.sh --system-glibc   # 用目标机 glibc（需 ≥2.26）
 bash install-offline.sh --force          # 覆盖已安装（会先备份）
 bash install-offline.sh --no-path        # 不改 shell rc
@@ -195,37 +209,28 @@ EOF
 chmod 600 ~/.claude/settings.json      # 内含密钥，收紧权限
 ```
 
-**本版新增：网关需要短期令牌时**，可用 `customHeadersHelper` 让 Claude Code 调用一个命令动态生成请求头：
-
-```json
-{
-  "customHeadersHelper": "你的命令（输出 HTTP 头）"
-}
-```
-
-其他常用项：
+- 网关需要短期令牌时可用 `customHeadersHelper`（2.1.341 起）。
 - 自定义模型名默认按 1M 上下文估算；想回 200K 加 `"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1"`，
   或精确设定 `"CLAUDE_CODE_MAX_CONTEXT_TOKENS": "<数值>"`。
 - 网关输出上限较小：加 `"CLAUDE_CODE_MAX_OUTPUT_TOKENS": "<数值>"`。
 - 代理会截断压缩响应时：加 `"CLAUDE_CODE_DISABLE_RESPONSE_COMPRESSION": "1"`。
 - 网关改写 API 错误导致卡住时：加 `"CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE": "1"`。
-- 若用沙箱且想免提示：加 `"sandbox": {"autoAllowBashIfSandboxed": true}`。
-- 沙箱要读已保存的 SSH/云凭据：`sandbox.credentials.preset: "none"`（本版起默认**不读**）。
 - 内网链路慢：可设 `"CLAUDE_STREAM_IDLE_TIMEOUT_MS": "600000"`。
+- **本版起 `sandbox.autoAllowBashIfSandboxed` 不再自动放行沙箱 Bash**，无人值守流程需改用显式允许规则。
 
 > **离线安装 ≠ 离线调用模型**。
 
 ## 五、安装位置（全部在 $HOME 下）
 
 ```
-~/.local/share/claude/versions/2.1.341   # 二进制 286.6 MB
+~/.local/share/claude/versions/2.1.345   # 二进制 289.9 MB
 ~/.local/share/claude/runtime/           # 随身运行时（5.9 MB）
 ~/.local/bin/claude                      # 启动器（#!/bin/sh）
 ~/.claude.json                           # installMethod=native, autoUpdates=false
 ~/.claude/settings.json                  # 模型端点与 Key（需自行创建）
 ```
 
-安装后实测占用：**293 MB**（含 5.9 MB 运行时）。
+安装后实测占用：**296 MB**（含 5.9 MB 运行时）。
 
 ## 六、卸载
 
@@ -242,16 +247,16 @@ rm -rf ~/.local/share/claude ~/.local/bin/claude ~/.claude.json
 3. 已自动写入 `DISABLE_AUTOUPDATER=1` 与 `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`。
 4. **升级**：`bash install-offline.sh --force`（先备份旧目录），`~/.claude/settings.json` 会沿用。
 5. **本版是 AOT 构建**：注意**栈 ≥540 KB**、**`vm.overcommit_memory` ≠ 2**、**NFS 家目录会变慢**。
-6. 若目标机 `ulimit -s` 偏小，可在 `~/.profile` 里加 `ulimit -s 8192` 再运行。
+6. **升级前先检查托管 `sandbox` 设置是否有非法值**（本版起不再静默忽略）。
 
 ## 八、分批传输
 
 ```bash
 # 发送端
-split -b 90M -d claude-offline-2.1.341-linux-x86_64.tar.gz cc.part.
+split -b 90M -d claude-offline-2.1.345-linux-x86_64.tar.gz cc.part.
 # 接收端
-cat cc.part.* > claude-offline-2.1.341-linux-x86_64.tar.gz
-sha256sum -c claude-offline-2.1.341-linux-x86_64.tar.gz.sha256
+cat cc.part.* > claude-offline-2.1.345-linux-x86_64.tar.gz
+sha256sum -c claude-offline-2.1.345-linux-x86_64.tar.gz.sha256
 ```
 
 ---
